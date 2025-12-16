@@ -1,0 +1,28 @@
+{
+  "name": "deno-firebase-functions-bug",
+  "version": "1.0.0",
+  "description": "A repository to demonstrate a bug with `deno bundle` and firebase-functions.",
+  "main": "src/index.ts",
+  "type": "module",
+  "scripts": {
+    "clean": "rimraf dist",
+    "build": "npm run clean && node build.mjs",
+    "postinstall": "npm run build",
+    "deploy:esbuild": "cd dist/esbuild && firebase deploy --only functions",
+    "deploy:deno": "cd dist/deno && firebase deploy --only functions",
+    "deploy:deno-external": "cd dist/deno-external && npm i && firebase deploy --only functions"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "firebase-admin": "^12.1.0",
+    "firebase-functions": "^5.0.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.21.4",
+    "firebase-tools": "^13.8.0",
+    "rimraf": "^5.0.7",
+    "typescript": "^5.4.5"
+  }
+}

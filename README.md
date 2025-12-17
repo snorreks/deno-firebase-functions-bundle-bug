@@ -1,70 +1,71 @@
-# Deno Bundle Firebase Functions Bug
+# Deno Bundle vs Esbuild: Firebase Functions Bug
 
-This repository demonstrates a bug where `deno bundle` fails to produce a working artifact for Firebase Functions, while `esbuild` succeeds. Firebase Tools fails to recognize the functions in the `deno bundle` output.
+This repository demonstrates a critical bug where `deno bundle` produces a bundled artifact that results in "Error: Failed to find location of Firebase Functions SDK." when deployed to Firebase Functions, whereas `esbuild` produces a working bundle from the same source.
 
-The repository is structured to test three scenarios:
+Interestingly, this issue also occurs when using `esbuild` _via_ Deno (using `@luca/esbuild-deno-loader`), suggesting the root cause lies deep within how Deno interacts with bundling logic or module resolution, rather than just `deno bundle` itself.
 
-1.  **esbuild**: Bundles the code with `esbuild`. **This works.**
-2.  **deno bundle**: Bundles the code with `deno bundle`. **This fails.**
-3.  **deno (transpile-only)**: Uses Deno's compiler to convert TypeScript to JavaScript *without* bundling dependencies. **This works**, serving as a workaround that still uses the Deno toolchain.
+## The Scenarios
+
+We test three build strategies to isolate the issue:
+
+1.  **esbuild (Works):** Uses the standard `esbuild` npm package to bundle the TypeScript code.
+2.  **deno bundle (Fails):** Uses the native `Deno.bundle` API to resolve and bundle dependencies.
+3.  **deno external (Works):** Uses `Deno.bundle` only for source code, treating `firebase-*` packages as external. Dependencies are then installed via `npm` in the output folder.
 
 ## Prerequisites
 
-- Node.js (v20 or later)
-- Deno
-- Firebase CLI (`firebase-tools`)
+- Deno (requires `--unstable-bundle` or older version supporting `Deno.bundle`)
+- Node.js & npm
+- Firebase CLI
 
 ## Setup
 
 1.  Clone the repository.
-2.  Install npm dependencies:
+2.  Install dependencies:
     ```sh
-    npm install
-    ```
-3.  The build process will run automatically after installation, creating the `dist` directory with all three scenarios. If you need to rebuild, you can run:
-    ```sh
-    npm run build
+    deno install
     ```
 
-## How to Test
+## How to Reproduce
 
-You will need a Firebase project to test the deployment.
+You can run the deploy scripts directly using `deno run`. You must suffix the command with your Firebase project ID using the `--project` flag.
 
-For each scenario, navigate to the corresponding directory in `dist` and deploy.
+### 1. Test Esbuild (Success)
 
-### Scenario 1: `esbuild` (Works)
-
-This scenario uses `esbuild` to bundle the Typescript code into a single ESM file.
+This builds using pure `esbuild` and deploys.
 
 ```sh
-# Replace YOUR_PROJECT_ID with your actual Firebase project ID
-firebase deploy --only functions --project YOUR_PROJECT_ID -C dist/esbuild
+deno run deploy:esbuild --project YOUR_PROJECT_ID
 ```
 
-**Expected Outcome:** The deployment succeeds.
+Result: ✅ Deployment succeeds. Functions initialize correctly.
 
-### Scenario 2: `deno bundle` (Fails)
+### 2. Test Deno Bundle (Failure)
 
-This scenario uses `deno bundle` to bundle the code. `deno bundle` will resolve the npm dependencies and create a single file.
+This builds using `Deno.bundle` to inline all dependencies.
 
 ```sh
-# Replace YOUR_PROJECT_ID with your actual Firebase project ID
-firebase deploy --only functions --project YOUR_PROJECT_ID -C dist/deno
+deno run deploy:deno --project YOUR_PROJECT_ID
 ```
 
-**Expected Outcome:** The deployment **fails**. You will see an error message from Firebase Tools indicating that it could not find any functions to deploy, even though the code is present in the bundled file. This demonstrates the bug.
+Result: ❌ Deployment fails with "Error: Failed to find location of Firebase Functions SDK."
 
-### Scenario 3: `deno` Transpile-Only (Works)
+### 3. Test Deno External (Workaround)
 
-This scenario demonstrates a workaround. Instead of using `deno bundle`, we use Deno's compiler (`deno_emit`) to transpile the TypeScript to JavaScript, leaving the `import` statements for `firebase-functions` and `firebase-admin` intact. These are then treated as external dependencies and installed with `npm`.
+This builds using `Deno.bundle` but keeps dependencies in node_modules (handled by npm).
 
 ```sh
-# 1. Install dependencies inside the function directory
-npm i --prefix dist/deno-external
-
-# 2. Deploy
-# Replace YOUR_PROJECT_ID with your actual Firebase project ID
-firebase deploy --only functions --project YOUR_PROJECT_ID -C dist/deno-external
+deno run deploy:external --project YOUR_PROJECT_ID
 ```
 
-**Expected Outcome:** The deployment succeeds. This shows that the issue is with `deno bundle`'s output, and that by not bundling the Firebase dependencies, the function can be deployed correctly.
+## Technical Details
+
+The build script build.ts automates the creation of the dist/ artifacts. It:
+
+1. Generates a valid package.json (with name and version to satisfy npm).
+2. Runs the specific bundler logic.
+3. Installs dependencies if required (using npm to avoid pnpm compatibility issues).
+
+### Bug Context
+
+The fact that Scenario 2 fails while Scenario 1 succeeds highlights a discrepancy in how Deno processes/outputs the bundle compared to standard Node.js toolchains. Since deno bundle is deprecated in favor of deno_emit (and eventually standard deno build workflows), this serves as a reproduction case for migration or toolchain issues.
